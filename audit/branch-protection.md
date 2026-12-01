@@ -27,12 +27,12 @@ En cumplimiento con los estandares de gobernanza de software y el modelo GitFlow
              v
 [Pull Request en GitHub]
              |
-             +---> Ejecuta CI/CD Pipeline (4 etapas)
-             |     - Pruebas + JaCoCo 100%
-             |     - Auditoria scripts/compliance-audit.sh
-             |     - Escaneo Snyk / Trivy
+             +---> Ejecuta CI/CD Pipeline (5 etapas)
+             |     - Pruebas + BDD Aceptacion + JaCoCo 100%
+             |     - Auditoria audit/compliance-audit.sh + SonarQube
+             |     - Escaneo Snyk / Trivy + Docker Hub
              |
-             +---> Requiere Revision de Par (1 Reviewer)
+             +---> Requiere Revision de Par (1 Reviewer) + Environment 'production'
              |
              v
 ¿Todos los Checks en Verde y PR Aprobado?
