@@ -1,0 +1,64 @@
+{
+  "agent": {
+    "metrics_collection_interval": 60,
+    "run_as_user": "cwagent"
+  },
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "/var/log/pagos-svc/application.log",
+            "log_group_name": "/viajamejor/pagos-svc/application",
+            "log_stream_name": "{instance_id}-pagos-svc",
+            "timezone": "UTC",
+            "multi_line_start_pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}"
+          }
+        ]
+      }
+    }
+  },
+  "metrics": {
+    "namespace": "ViajaMejor/Pagos",
+    "append_dimensions": {
+      "ServiceName": "pagos-svc",
+      "Environment": "production"
+    },
+    "metrics_collected": {
+      "cpu": {
+        "measurement": [
+          "cpu_usage_idle",
+          "cpu_usage_user",
+          "cpu_usage_system"
+        ],
+        "metrics_collection_interval": 60
+      },
+      "mem": {
+        "measurement": [
+          "mem_used_percent",
+          "mem_available_percent"
+        ],
+        "metrics_collection_interval": 60
+      },
+      "prometheus": {
+        "cluster_name": "viajamejor-eks-cluster",
+        "log_group_name": "/viajamejor/pagos-svc/prometheus-metrics",
+        "prometheus_config_path": "/etc/prometheus/prometheus.yml",
+        "emf_processor": {
+          "metric_declaration": [
+            {
+              "source_labels": ["application"],
+              "label_matcher": "^pagos-svc$",
+              "dimensions": [["application"], ["application", "status"]],
+              "metric_selectors": [
+                "^http_server_requests_seconds_count$",
+                "^jvm_memory_used_bytes$",
+                "^process_cpu_usage$"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

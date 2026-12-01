@@ -1,0 +1,55 @@
+{
+  "widgets": [
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 0,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "Uso de CPU y Memoria JVM Heap (pagos-svc)",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "us-east-1",
+        "stat": "Average",
+        "period": 60,
+        "metrics": [
+          [ "ViajaMejor/Pagos", "process_cpu_usage", "application", "pagos-svc", { "label": "CPU Proceso" } ],
+          [ "ViajaMejor/Pagos", "jvm_memory_used_bytes", "application", "pagos-svc", { "label": "JVM Memory Used", "yAxis": "right" } ]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 0,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "Errores HTTP 5xx y Trafico Entrante (pagos-svc)",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "us-east-1",
+        "stat": "Sum",
+        "period": 60,
+        "metrics": [
+          [ "ViajaMejor/Pagos", "http_server_requests_seconds_count", "application", "pagos-svc", "status", "500", { "label": "Errores HTTP 500", "color": "#d62728" } ],
+          [ "ViajaMejor/Pagos", "http_server_requests_seconds_count", "application", "pagos-svc", "status", "200", { "label": "Respuestas HTTP 200", "color": "#2ca02c" } ]
+        ]
+      }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 6,
+      "width": 24,
+      "height": 6,
+      "properties": {
+        "title": "Logs Estructurados de Errores con TraceId (CloudWatch Logs Insights)",
+        "region": "us-east-1",
+        "query": "SOURCE '/viajamejor/pagos-svc/application' | fields @timestamp, @message | filter @message like /ERROR|500/ | sort @timestamp desc | limit 20",
+        "view": "table"
+      }
+    }
+  ]
+}

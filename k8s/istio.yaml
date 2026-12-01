@@ -1,0 +1,119 @@
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: pagos-gateway
+  namespace: pagos-system
+  labels:
+    app: pagos-svc
+    app.kubernetes.io/part-of: viaja-mejor
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - "*"
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: pagos-virtualservice
+  namespace: pagos-system
+  labels:
+    app: pagos-svc
+    app.kubernetes.io/part-of: viaja-mejor
+spec:
+  hosts:
+    - "*"
+  gateways:
+    - pagos-gateway
+  http:
+    - name: pagos-api-routes
+      match:
+        - uri:
+            prefix: /api/pagos
+        - uri:
+            prefix: /actuator
+        - uri:
+            prefix: /swagger-ui
+        - uri:
+            prefix: /v3/api-docs
+      route:
+        - destination:
+            host: pagos-svc.pagos-system.svc.cluster.local
+            port:
+              number: 80
+            subset: v1
+          weight: 100
+      timeout: 5s
+      retries:
+        attempts: 3
+        perTryTimeout: 2s
+        retryOn: 5xx,connect-failure,refused-stream
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: pagos-destinationrule
+  namespace: pagos-system
+  labels:
+    app: pagos-svc
+    app.kubernetes.io/part-of: viaja-mejor
+spec:
+  host: pagos-svc.pagos-system.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+    loadBalancer:
+      simple: ROUND_ROBIN
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http1MaxPendingRequests: 50
+        maxRequestsPerConnection: 10
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+  subsets:
+    - name: v1
+      labels:
+        version: v1
+---
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: pagos-mtls-policy
+  namespace: pagos-system
+spec:
+  selector:
+    matchLabels:
+      app: pagos-svc
+  mtls:
+    mode: PERMISSIVE
+---
+apiVersion: telemetry.istio.io/v1alpha1
+kind: Telemetry
+metadata:
+  name: pagos-mesh-telemetry
+  namespace: pagos-system
+spec:
+  metrics:
+    - providers:
+        - name: prometheus
+      overrides:
+        - match:
+            metric: REQUEST_COUNT
+          tagOverrides:
+            destination_service:
+              value: "pagos-svc"
+        - match:
+            metric: REQUEST_DURATION
+          tagOverrides:
+            destination_service:
+              value: "pagos-svc"
