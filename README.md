@@ -4,16 +4,16 @@ Microservicio correspondiente al **caso caso06 — ViajaMejor** (Reservas de via
 
 | Dimensión | Detalle |
 |---|---|
-| **Asignatura** | DOY0101 — Ingeniería DevOps (Evaluación Parcial N°3: Observabilidad y entornos reales) |
-| **Ponderación** | 30% |
+| **Asignatura** | DOY0101 — Ingeniería DevOps (Evaluación Final Transversal: Ciclo DevOps Completo) |
+| **Ponderación** | 40% (20% Encargo + 80% Presentación Individual) |
 | **Stack Base** | Spring Boot 3.3.5 · Java 21 · Maven · Spring Data JPA · H2 · springdoc-openapi |
-| **Observabilidad (IE1)** | Spring Boot Actuator · Micrometer Prometheus · Servidor Prometheus v2.54.1 · Grafana v11.2.0 |
-| **Orquestación Cloud (IE2)** | Kubernetes Manifests declarativos con Kustomize · Service y Pod Scrape Annotations · Probes Actuator |
-| **Tableros / Dashboards (IE3)** | Dashboard interactivo en Grafana (`pagos-metrics-dashboard.json`) · Matriz en GitHub Step Summary |
-| **Cumplimiento y Auditoría (IE5)** | Script automatizado de auditoría (`audit/compliance-audit.sh`) · SonarQube · Branch Protection Rules |
-| **Toma de Decisiones (IE4)** | Matriz técnica de escalabilidad elástica (HPA), alertas de resiliencia y prevención de fallas |
-| **Mecanismo de Bloqueo (IE6)** | Quality Gates automatizados con fail-fast ante fallas de cobertura (100%), auditoría o despliegue |
-| **CI/CD Pipeline** | GitHub Actions (`.github/workflows/ci-cd.yml`) con 4 etapas integradas de validación y despliegue |
+| **Observabilidad y Cloud** | Spring Boot Actuator · Micrometer Prometheus · Prometheus v2.54.1 · Grafana v11.2.0 · AWS CloudWatch |
+| **Orquestación y Service Mesh** | Kubernetes (`k8s/` + Kustomize) · Istio (`Gateway`, `VirtualService`, `DestinationRule`, mTLS) · HPA |
+| **Tableros / Dashboards** | Dashboard Grafana (`pagos-metrics-dashboard.json`) · CloudWatch Dashboard · GitHub Step Summary |
+| **Cumplimiento y Auditoría** | Script `audit/compliance-audit.sh` (14 reglas) · SonarQube/SonarCloud · Snyk · Trivy · Branch Protection |
+| **Toma de Decisiones** | Matriz técnica `Panel -> Decisión -> Acción` (escalabilidad HPA, alertas y circuit breaking) |
+| **Mecanismo de Bloqueo** | Quality Gates fail-fast (JaCoCo 100%, BDD Aceptación, auditoría, seguridad y Approval Gate) |
+| **CI/CD Pipeline** | GitHub Actions (`.github/workflows/ci-cd.yml`) con 5 etapas integradas hacia `production` |
 
 ---
 
@@ -56,21 +56,23 @@ La documentación completa se ubica en la carpeta [`docs/`](docs/):
 - [`docs/03_Pruebas.md`](docs/03_Pruebas.md) — Pruebas unitarias, cobertura JaCoCo 100% y Cucumber.
 - [`docs/04_Despliegue.md`](docs/04_Despliegue.md) — Estrategias de contenerización, orquestación (Compose / K8s) y CD.
 - [`docs/05_Justificacion.md`](docs/05_Justificacion.md) — Justificación técnica y arquitectura cloud.
-- [`docs/06_Observabilidad.md`](docs/06_Observabilidad.md) — **Guía técnica completa de observabilidad, métricas, auditoría de cumplimiento normativo y toma de decisiones (Evaluación N°3).**
+- [`docs/06_Observabilidad.md`](docs/06_Observabilidad.md) — **Guía técnica completa de observabilidad, métricas, auditoría de cumplimiento normativo y toma de decisiones (EP3).**
+- [`docs/07_Estrategia_Git_y_EFT.md`](docs/07_Estrategia_Git_y_EFT.md) — **Comparativa de modelos de ramificación, Service Mesh (Istio), AWS CloudWatch, pruebas en contenedor y gobierno EFT.**
 - [`docs/diagramas/`](docs/diagramas/) — C4, diagramas de secuencia e infraestructura.
 
 ---
 
-# Pipeline CI/CD en GitHub Actions (Evaluación Parcial N°3)
+# Pipeline CI/CD en GitHub Actions (Evaluación Final Transversal)
 
-El pipeline implementado en [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) automatiza el ciclo de vida completo del microservicio incorporando observabilidad, métricas, auditoría de cumplimiento normativo y compuertas de calidad bloqueantes:
+El pipeline implementado en [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) automatiza el ciclo de vida completo del microservicio en 5 etapas conectadas:
 
 ```mermaid
 flowchart LR
-    A["Push / PR\n(main, develop)"] --> B["Etapa 1: Calidad (IE2 / IE6)\nJUnit 5 + Cucumber\nJaCoCo (100% Cobertura)"]
-    B --> C["Etapa 2: Gobernanza (IE5 / IE6)\nAuditoría Normativa CIS/OWASP\nSnyk + Trivy SCA\nSonarQube Properties"]
-    C --> D["Etapa 3: Empaquetado (IE1)\nBuildx Multi-Stage\nTemurin 21 JRE Alpine\nUsuario Non-Root"]
-    D --> E["Etapa 4: Despliegue y Observabilidad (IE1, IE2, IE3, IE4, IE6)\nDocker Compose (Pagos + Prometheus + Grafana)\nActuator Healthcheck Loop\nSmoke Tests & Endpoints Prometheus\nValidación K8s Kustomize\nDashboard Integrado CI/CD"]
+    A["Push / PR\n(main, develop)"] --> B["Etapa 1: Calidad y Aceptación\nJUnit 5 + Cucumber BDD\nJaCoCo (100% Cobertura)"]
+    B --> C["Etapa 2: Gobernanza y Seguridad\nAuditoría 14 Reglas\nSnyk + Trivy + SonarQube"]
+    C --> D["Etapa 3: Contenedor Docker\nTests en Contenedor\nBuild Multi-Stage + Docker Hub"]
+    D --> E["Etapa 4: Observabilidad y Cloud\nCompose + Prometheus + Grafana\nK8s + Istio + AWS CloudWatch\nPruebas Aceptación E2E"]
+    E --> F["Etapa 5: Promoción Productiva\nEnvironment: production\nApproval Gate en main"]
 ```
 
 ### 1. Etapa de Calidad y Cobertura (`test-and-coverage`) — IE2 & IE6
@@ -161,13 +163,15 @@ La integración de observabilidad en el ciclo de vida del software permite adopt
 
 # Convenciones y Buenas Prácticas del Proyecto
 
-## 1. Flujo de Trabajo (Git Workflow)
-* **`main`:** Código de producción protegido.
-* **`develop`:** Rama base de integración continua.
+## 1. Flujo de Trabajo y Justificación de Ramificación (Git Flow)
+Comparamos **Git Flow**, **GitHub Flow** y **Trunk-Based Development** (detalle completo en [`docs/07_Estrategia_Git_y_EFT.md`](docs/07_Estrategia_Git_y_EFT.md)). Se selecciona **Git Flow** porque separa el entorno de integración continua (`develop`) del código productivo (`main`), permite aislar emergencias reales mediante ramas `hotfix/*` (ej. `hotfix/titulo-pagina`) y asegura trazabilidad mediante Pull Requests antes de cada liberación.
+
+* **`main`:** Código productivo protegido con Branch Protection Rules y Environment `production`.
+* **`develop`:** Rama base de integración continua donde convergen las nuevas funcionalidades.
 * **Nomenclatura de ramas:**
-  * `feature/evaluacion-3-observabilidad`
-  * `bugfix/ID-descripcion`
-  * `hotfix/ID-descripcion`
+  * `feature/descripcion-cambio` (desarrollo de nuevas capacidades)
+  * `bugfix/ID-descripcion` (correcciones detectadas en integración)
+  * `hotfix/ID-descripcion` (correcciones urgentes sobre producción)
 
 ## 2. Convenciones de Commits
 Seguimos el estándar de Conventional Commits sin emojis:

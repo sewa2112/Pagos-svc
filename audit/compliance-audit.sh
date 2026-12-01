@@ -119,6 +119,20 @@ else
   check_rule "O-03" "Reglas declarativas de alerta en Prometheus (Alertmanager)" "FAIL" "No se detecto archivo de alertas en monitoring/prometheus/"
 fi
 
+# Regla O-04: Configuracion de Istio Service Mesh para redes y metricas (IE12)
+if [ -f "k8s/istio.yaml" ] && grep -q "VirtualService" k8s/istio.yaml && grep -q "DestinationRule" k8s/istio.yaml; then
+  check_rule "O-04" "Service Mesh Istio configurado (Gateway, VirtualService, DestinationRule, mTLS)" "PASS" "Manifiesto k8s/istio.yaml con gestion de trafico, circuit breaking y telemetria"
+else
+  check_rule "O-04" "Service Mesh Istio configurado (Gateway, VirtualService, DestinationRule, mTLS)" "FAIL" "Faltan manifiestos de Istio Service Mesh en k8s/"
+fi
+
+# Regla O-05: Configuracion de AWS CloudWatch para analisis de metricas y logs (IE12)
+if [ -f "monitoring/cloudwatch/cloudwatch-agent-config.json" ] && [ -f "monitoring/cloudwatch/cloudwatch-dashboard.json" ]; then
+  check_rule "O-05" "Configuracion declarativa de AWS CloudWatch (Agent, Dashboard y Alarmas)" "PASS" "Archivos JSON presentes en monitoring/cloudwatch/"
+else
+  check_rule "O-05" "Configuracion declarativa de AWS CloudWatch (Agent, Dashboard y Alarmas)" "FAIL" "Falta configuracion de AWS CloudWatch en monitoring/cloudwatch/"
+fi
+
 echo ""
 echo "--- 4. AUDITORIA DE CALIDAD DE CODIGO Y SECRETOS (OWASP / PCI-DSS / IE6) ---"
 

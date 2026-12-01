@@ -1,0 +1,33 @@
+{
+  "alarms": [
+    {
+      "AlarmName": "ViajaMejor-Pagos-HighCPU",
+      "AlarmDescription": "Alerta cuando el uso promedio de CPU del proceso pagos-svc supera el 70% por 2 minutos",
+      "Namespace": "ViajaMejor/Pagos",
+      "MetricName": "process_cpu_usage",
+      "Dimensions": [
+        { "Name": "application", "Value": "pagos-svc" }
+      ],
+      "Statistic": "Average",
+      "Period": 60,
+      "EvaluationPeriods": 2,
+      "Threshold": 0.70,
+      "ComparisonOperator": "GreaterThanThreshold"
+    },
+    {
+      "AlarmName": "ViajaMejor-Pagos-HTTP5xxErrors",
+      "AlarmDescription": "Alerta critica ante errores internos HTTP 500 en el microservicio de pagos",
+      "Namespace": "ViajaMejor/Pagos",
+      "MetricName": "http_server_requests_seconds_count",
+      "Dimensions": [
+        { "Name": "application", "Value": "pagos-svc" },
+        { "Name": "status", "Value": "500" }
+      ],
+      "Statistic": "Sum",
+      "Period": 60,
+      "EvaluationPeriods": 1,
+      "Threshold": 1,
+      "ComparisonOperator": "GreaterThanOrEqualToThreshold"
+    }
+  ]
+}
