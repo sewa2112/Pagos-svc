@@ -36,6 +36,9 @@ jobs:
       - name: Ejecutar pruebas unitarias, BDD y verificacion de cobertura (JaCoCo 100%)
         run: mvn -B clean verify
 
+      - name: Ejecutar Pruebas de Aceptacion BDD explicitas (Cucumber - IE13)
+        run: mvn -B test -Dtest=CucumberRunnerTest
+
       - name: Calcular duracion de etapa
         if: always()
         id: calc-duration
@@ -79,6 +82,7 @@ jobs:
     needs: test-and-coverage
     env:
       SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     steps:
       - name: Descargar codigo fuente
         uses: actions/checkout@v4
@@ -123,12 +127,25 @@ jobs:
           exit-code: '1'
           ignore-unfixed: true
 
+      # Analisis estatico de codigo con SonarQube / SonarCloud (IE8)
+      - name: Analisis estatico con SonarQube / SonarCloud (IE8)
+        if: ${{ env.SONAR_TOKEN != '' }}
+        uses: SonarSource/sonarcloud-github-action@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      - name: Aviso de configuracion de SonarQube
+        if: ${{ env.SONAR_TOKEN == '' }}
+        run: |
+          echo "[INFO] Variable SONAR_TOKEN no detectada en GitHub Secrets. Reglas locales definidas en sonar-project.properties y audit/sonar-quality-gate.md."
+
       - name: Registrar resumen de seguridad y cumplimiento en Step Summary
         if: always()
         run: |
           echo "### Resultados de Cumplimiento y Seguridad (IE5 & IE6)" >> $GITHUB_STEP_SUMMARY
-          echo "- **Auditoria de Cumplimiento:** Script scripts/compliance-audit.sh ejecutado exitosamente." >> $GITHUB_STEP_SUMMARY
-          echo "- **Politicas CIS Benchmark / NIST:** Validado usuario no-root, requests/limits, probes y HPA." >> $GITHUB_STEP_SUMMARY
+          echo "- **Auditoria de Cumplimiento:** Script audit/compliance-audit.sh ejecutado exitosamente." >> $GITHUB_STEP_SUMMARY
+          echo "- **Politicas CIS Benchmark / NIST:** Validado usuario no-root, requests/limits, probes, Istio Service Mesh y CloudWatch." >> $GITHUB_STEP_SUMMARY
           echo "- **Gestion Continua de Dependencias:** Dependabot (.github/dependabot.yml)" >> $GITHUB_STEP_SUMMARY
           echo "- **Analisis Estatico y Hotspots:** sonar-project.properties configurado para SonarQube." >> $GITHUB_STEP_SUMMARY
           echo "- **Analisis de Vulnerabilidades (SCA):** Snyk + Trivy Vulnerability Scanner" >> $GITHUB_STEP_SUMMARY
@@ -141,6 +158,9 @@ jobs:
     name: Construccion y Empaquetado Docker
     runs-on: ubuntu-latest
     needs: [test-and-coverage, compliance-and-security]
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - name: Descargar codigo fuente
         uses: actions/checkout@v4
@@ -148,34 +168,60 @@ jobs:
       - name: Configurar Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Ejecutar pruebas unitarias dentro del contenedor Docker (IE7)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          target: test
+          push: false
+          load: false
+
       - name: Generar etiquetas de trazabilidad (Git SHA, Ref y Version)
         id: meta
         run: |
-          IMAGE_NAME="duoc/jv0101-caso06-pagos"
+          if [ -n "$DOCKERHUB_USERNAME" ]; then
+            IMAGE_NAME="${DOCKERHUB_USERNAME}/jv0101-caso06-pagos"
+          else
+            IMAGE_NAME="duoc/jv0101-caso06-pagos"
+          fi
           SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
           echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
           echo "image_tag=$IMAGE_NAME:$SHORT_SHA" >> $GITHUB_OUTPUT
           echo "image_version=$IMAGE_NAME:1.0.0" >> $GITHUB_OUTPUT
           echo "image_latest=$IMAGE_NAME:latest" >> $GITHUB_OUTPUT
 
+      - name: Iniciar sesion en Docker Hub (si credenciales estan configuradas)
+        if: ${{ env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != '' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+
       - name: Construir imagen Docker con optimizaciones de seguridad (Multi-stage + Alpine + Non-Root)
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./Dockerfile
-          push: false
+          target: runtime
+          push: ${{ env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != '' }}
           load: true
           tags: |
             ${{ steps.meta.outputs.image_tag }}
             ${{ steps.meta.outputs.image_version }}
             ${{ steps.meta.outputs.image_latest }}
 
+      - name: Aviso de publicacion en Docker Hub
+        if: ${{ env.DOCKERHUB_USERNAME == '' || env.DOCKERHUB_TOKEN == '' }}
+        run: |
+          echo "[INFO] Secrets DOCKERHUB_USERNAME / DOCKERHUB_TOKEN no configurados; imagen generada y empaquetada localmente como artefacto."
+
       - name: Escaneo de seguridad del contenedor generado con Trivy (Quality Gate y Alertas)
         uses: aquasecurity/trivy-action@master
         continue-on-error: true
         with:
           scan-type: 'image'
-          image-ref: 'duoc/jv0101-caso06-pagos:1.0.0'
+          image-ref: '${{ steps.meta.outputs.image_version }}'
           format: 'table'
           severity: 'CRITICAL'
           exit-code: '1'
@@ -183,6 +229,7 @@ jobs:
 
       - name: Empaquetar imagen Docker como artefacto transferible
         run: |
+          docker tag ${{ steps.meta.outputs.image_version }} duoc/jv0101-caso06-pagos:1.0.0
           docker save duoc/jv0101-caso06-pagos:1.0.0 -o pagos-svc-image.tar
 
       - name: Publicar artefacto de imagen Docker
@@ -264,21 +311,40 @@ jobs:
             exit 1
           fi
 
-          echo "--- 4. Validar Endpoint de Negocio POST /api/pagos ---"
-          HTTP_POST=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8080/api/pagos \
+          echo "--- 4. Validar Endpoint de Negocio POST /api/pagos (Prueba de Aceptacion CRUD) ---"
+          CREATED_JSON=$(curl -s -w "\n%{http_code}" -X POST http://localhost:8080/api/pagos \
             -H 'Content-Type: application/json' \
             -d '{"nombre": "Pago Reserva Viaje", "reserva": "RES-1001", "monto": 25000}')
-          echo "HTTP Status POST /api/pagos: $HTTP_POST"
+          HTTP_POST=$(echo "$CREATED_JSON" | tail -n1)
+          BODY_POST=$(echo "$CREATED_JSON" | head -n1)
+          echo "HTTP Status POST /api/pagos: $HTTP_POST ($BODY_POST)"
           if [ "$HTTP_POST" -ne 201 ]; then
             echo "[ERROR] Creacion de pago fallo (esperado HTTP 201, recibido $HTTP_POST)"
             exit 1
           fi
+          CREATED_ID=$(echo "$BODY_POST" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2 || echo "1")
 
-          echo "--- 5. Generar trafico sintetico para alimentar metricas en Prometheus ---"
+          echo "--- 5. Validar Actualizacion PUT y Eliminacion DELETE /api/pagos/{id} (Aceptacion E2E) ---"
+          HTTP_PUT=$(curl -s -o /dev/null -w "%{http_code}" -X PUT "http://localhost:8080/api/pagos/${CREATED_ID}" \
+            -H 'Content-Type: application/json' \
+            -d '{"nombre": "Pago Reserva Viaje Actualizado"}')
+          echo "HTTP Status PUT /api/pagos/${CREATED_ID}: $HTTP_PUT"
+          if [ "$HTTP_PUT" -ne 200 ]; then
+            echo "[ERROR] Actualizacion de pago fallo (esperado HTTP 200, recibido $HTTP_PUT)"
+            exit 1
+          fi
+          HTTP_DELETE=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "http://localhost:8080/api/pagos/${CREATED_ID}")
+          echo "HTTP Status DELETE /api/pagos/${CREATED_ID}: $HTTP_DELETE"
+          if [ "$HTTP_DELETE" -ne 204 ] && [ "$HTTP_DELETE" -ne 200 ]; then
+            echo "[ERROR] Eliminacion de pago fallo (recibido $HTTP_DELETE)"
+            exit 1
+          fi
+
+          echo "--- 6. Generar trafico sintetico para alimentar metricas en Prometheus ---"
           for i in {1..5}; do
             curl -s http://localhost:8080/api/pagos > /dev/null
           done
-          echo "[OK] Trafico sintetico generado exitosamente."
+          echo "[OK] Pruebas de aceptacion CRUD y trafico sintetico completados exitosamente."
 
       - name: Validar Conectividad de Servidor Prometheus y Scrape Target (IE1)
         run: |
@@ -288,11 +354,15 @@ jobs:
           echo "Prometheus targets: $PROMETHEUS_TARGETS"
           echo "[OK] Prometheus operativo y recolectando metricas del microservicio."
 
-      - name: Validar Manifiestos de Orquestacion Kubernetes (K8s) (IE2)
+      - name: Validar Manifiestos de Orquestacion Kubernetes, Istio y AWS CloudWatch (IE10 & IE12)
         run: |
-          echo "Verificando sintaxis, gobernanza y validez de manifiestos K8s con Kustomize..."
+          echo "Verificando sintaxis, gobernanza y validez de manifiestos K8s + Istio con Kustomize..."
           kubectl kustomize k8s/ > /dev/null
-          echo "[OK] Manifiestos K8s (Deployment, Service, HPA, ConfigMap, Namespace) validados con exito."
+          echo "Verificando sintaxis JSON de agente, dashboard y alarmas AWS CloudWatch..."
+          python3 -m json.tool monitoring/cloudwatch/cloudwatch-agent-config.json > /dev/null
+          python3 -m json.tool monitoring/cloudwatch/cloudwatch-dashboard.json > /dev/null
+          python3 -m json.tool monitoring/cloudwatch/cloudwatch-alarms.json > /dev/null
+          echo "[OK] Manifiestos K8s, Istio Service Mesh y configuracion AWS CloudWatch validados con exito."
 
       - name: Calcular tiempo total de despliegue
         id: deploy-duration
@@ -347,7 +417,32 @@ jobs:
           echo "| **Rama de Origen** | \`${{ github.ref_name }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **Autor del Disparo** | \`${{ github.actor }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **Identificador de Ejecucion** | \`#${{ github.run_number }}\` (Run ID: \`${{ github.run_id }}\`) |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Herramientas de Monitoreo** | Spring Boot Actuator, Micrometer Prometheus, Prometheus v2.54, Grafana v11 |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Orquestacion Cloud** | Kubernetes Manifests validados (Deployment 2 replicas, HPA 2-5 replicas, Probes) |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Politicas de Cumplimiento** | CIS Docker, PodSecurityContext (non-root, capabilities dropped), OWASP |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Mecanismo de Interrupcion** | Quality Gates activos con fail-fast en cobertura (100%), auditoria y pruebas |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Herramientas de Monitoreo** | Spring Boot Actuator, Micrometer Prometheus, Prometheus v2.54, Grafana v11, AWS CloudWatch |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Orquestacion Cloud y Mesh** | Kubernetes (2 replicas, HPA 2-5, Probes) + Istio Service Mesh (Gateway, VirtualService, DestinationRule, mTLS) |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Politicas de Cumplimiento** | CIS Docker, PodSecurityContext (non-root, capabilities dropped), OWASP, SonarQube, GitHub Environments |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Mecanismo de Interrupcion** | Quality Gates activos con fail-fast en cobertura (100%), auditoria, pruebas de aceptacion y seguridad |" >> $GITHUB_STEP_SUMMARY
+
+  # =========================================================================
+  # ETAPA 5: Promocion a Produccion con Aprobacion Humana (IE10 & IE13)
+  # =========================================================================
+  promote-production:
+    name: Promocion a Produccion Protegida (Approval Gate)
+    runs-on: ubuntu-latest
+    needs: deploy-and-observability
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment:
+      name: production
+    steps:
+      - name: Descargar codigo fuente
+        uses: actions/checkout@v4
+
+      - name: Simular despliegue continuo en cluster Kubernetes productivo (K8s + Istio)
+        run: |
+          echo "[OK] Aprobacion humana verificada para el entorno 'production'."
+          echo "Compilando manifiestos finales con Kustomize (Kubernetes + Istio + Observabilidad)..."
+          kubectl kustomize k8s/ > k8s-release-bundle.yaml
+          echo "Manifiestos listos para aplicar con: kubectl apply -f k8s-release-bundle.yaml"
+          ls -lh k8s-release-bundle.yaml
+          echo "### Promocion a Produccion Completada (IE10 & IE13)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Entorno:** \`production\` (protegido por revision y aprobacion de despliegues en GitHub)" >> $GITHUB_STEP_SUMMARY
+          echo "- **Artefacto Kubernetes/Istio:** \`k8s-release-bundle.yaml\` generado tras superar pruebas de aceptacion." >> $GITHUB_STEP_SUMMARY

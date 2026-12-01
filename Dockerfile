@@ -14,6 +14,12 @@ COPY src ./src
 RUN mvn -B -q clean package -DskipTests
 
 # =========================================================
+# Etapa intermedia opcional: Pruebas unitarias en contenedor (IE7)
+# =========================================================
+FROM build AS test
+RUN mvn -B test
+
+# =========================================================
 # Etapa 2: Imagen final de ejecución (Runtime JRE 21 Alpine)
 # =========================================================
 FROM eclipse-temurin:21-jre-alpine AS runtime
